@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONPATH=/app
+      - ENVIRONMENT=production
+      # FIXED: Point both persistence paths to the mounted volumes so data
+      # survives container restarts / recreations.
+      - CHROMA_PATH=/app/chroma_db
+      - NUDGE_STORE_PATH=/app/nudges_store.json
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      # FIXED: Persist ChromaDB (AI vector memory) across restarts
+      - ./chroma_db:/app/chroma_db
+      # FIXED: Persist nudge store across restarts
+      - ./nudges_store.json:/app/nudges_store.json
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./index.html:/usr/share/nginx/html/index.html:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  data:
+  logs:
+

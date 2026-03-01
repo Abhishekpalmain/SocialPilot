@@ -1,0 +1,46 @@
+# render.yaml — One-Click Deploy to Render.com
+# Docs: https://render.com/docs/blueprint-spec
+
+services:
+  # ── Backend API ─────────────────────────────────────────────────────────────
+  - type: web
+    name: socialpilot-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: CHROMA_PATH
+        value: /tmp/chroma_db
+      - key: NUDGE_STORE_PATH
+        value: /tmp/nudges_store.json
+      # Set this in the Render dashboard — do NOT commit real keys here
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+
+  # ── Frontend (Static Site) ──────────────────────────────────────────────────
+  - type: web
+    name: socialpilot-frontend
+    runtime: static
+    staticPublishPath: .
+    buildCommand: echo "No build needed"
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: API_URL
+        fromService:
+          type: web
+          name: socialpilot-api
+          property: host

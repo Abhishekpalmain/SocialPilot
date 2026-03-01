@@ -1,0 +1,57 @@
+10/11/2024, 10:14 - Messages and calls are end-to-end encrypted. No one outside of this chat, not even WhatsApp, can read or listen to them.
+10/11/2024, 10:14 - Priya Sharma: hey!! so good to finally have your number 😄
+10/11/2024, 10:15 - You: omg yes!! better late than never lol
+10/11/2024, 10:16 - Priya Sharma: haha exactly. btw that presentation today was actually really good
+10/11/2024, 10:17 - You: wait really?? i was SO nervous
+10/11/2024, 10:18 - Priya Sharma: couldn't tell at all honestly. the slide on exponential decay was 🔥
+10/11/2024, 10:19 - You: thank you that genuinely means a lot
+10/11/2024, 10:21 - Priya Sharma: we should grab coffee sometime and talk about the project more
+10/11/2024, 10:22 - You: 100% yes. next week?
+10/11/2024, 10:23 - Priya Sharma: works for me! tuesday or thursday?
+10/11/2024, 10:24 - You: thursday is better for me
+10/11/2024, 10:25 - Priya Sharma: thursday it is ☕
+10/15/2024, 09:03 - You: hey are we still on for tomorrow?
+10/15/2024, 09:47 - Priya Sharma: omg I completely forgot 😭 can we reschedule? crazy week
+10/15/2024, 09:51 - You: no worries at all! whenever works
+10/15/2024, 09:52 - Priya Sharma: you're the best. will ping you soon 🙏
+10/28/2024, 11:22 - Priya Sharma: hey how's the hackathon prep going?
+10/28/2024, 11:35 - You: stressful lol. backend is finally working though
+10/28/2024, 11:36 - Priya Sharma: yesss!! what stack did you end up going with?
+10/28/2024, 11:38 - You: fastapi + chromadb + claude. it's actually pretty clean
+10/28/2024, 11:40 - Priya Sharma: that sounds really solid. i've been reading about claude's structured outputs
+10/28/2024, 11:42 - You: yes!! that's literally the best part. no more json parsing disasters 😂
+10/28/2024, 11:43 - Priya Sharma: hahahaha the trauma is real
+10/28/2024, 11:45 - You: btw did you ever sort out your internship situation?
+10/28/2024, 11:52 - Priya Sharma: ugh still waiting to hear back from two companies. fingers crossed 🤞
+10/28/2024, 11:53 - You: rooting for you!! you'll get it
+10/28/2024, 11:54 - Priya Sharma: thanks 🥺 okay back to grinding lol
+11/03/2024, 14:11 - You: yo did you end up hearing back from those internships?
+11/03/2024, 22:34 - Priya Sharma: GOT THE OFFER 🎉🎉🎉
+11/03/2024, 22:35 - You: WAIT NO WAY CONGRATULATIONS!!!!
+11/03/2024, 22:36 - Priya Sharma: i know i literally cried 😭 starts in January
+11/03/2024, 22:37 - You: that is so deserved omg. we HAVE to celebrate
+11/03/2024, 22:38 - Priya Sharma: YES please the coffee plan is officially back on
+11/03/2024, 22:39 - You: locking it in this time haha
+11/10/2024, 16:22 - Priya Sharma: hey are you going to the club showcase on friday?
+11/10/2024, 16:45 - You: might be! what time does it start
+11/10/2024, 16:46 - Priya Sharma: 5pm at the auditorium. coding club is presenting stuff
+11/10/2024, 16:48 - You: oh cool yeah i'll try to make it
+11/10/2024, 16:49 - Priya Sharma: would be fun to go together if you do 😊
+11/12/2024, 08:30 - You: hey sorry I ended up not making it friday. got caught up
+11/12/2024, 11:15 - Priya Sharma: no worries at all! it was good. missed you though 🙂
+11/12/2024, 11:18 - You: :(( next time for sure
+11/20/2024, 17:03 - Priya Sharma: btw that SocialPilot demo reel you posted is insane
+11/20/2024, 17:04 - You: haha thank you!! been working on it nonstop
+11/20/2024, 17:05 - Priya Sharma: it better win. i'll be upset if it doesn't lol
+11/20/2024, 17:06 - You: 😂😂 no pressure
+11/20/2024, 17:08 - Priya Sharma: also we still haven't had that coffee btw
+11/20/2024, 17:09 - You: i knowwww 😭 after the hackathon I promise
+11/20/2024, 17:11 - Priya Sharma: I'm holding you to that! good luck with everything 🤞
+12/01/2024, 09:22 - You: hey!! how's the internship prep going?
+12/01/2024, 20:14 - Priya Sharma: honestly a lot. they sent pre-reading material and it's dense 😅
+12/01/2024, 20:15 - You: oof. what's the tech stack?
+12/01/2024, 20:18 - Priya Sharma: react + python + some internal tooling. python I feel okay about
+12/01/2024, 20:19 - You: you'll be great. just remember list comprehensions solve everything
+12/01/2024, 20:21 - Priya Sharma: HAHA that's genuinely my mantra now
+12/10/2024, 14:33 - Priya Sharma: hey haven't heard from you in a bit. everything okay?
+12/10/2024, 14:33 - Priya Sharma: also coffee?? 😂

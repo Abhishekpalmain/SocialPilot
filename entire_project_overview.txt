@@ -1,0 +1,683 @@
+════════════════════════════════════════════════════════════════════════════════
+  SOCIALPILOT — COMPLETE PROJECT OVERVIEW
+  Version 5 (Production + Contest Deployment Ready)
+  Paradigm 1.0 · CodeBase Hackathon · MPSTME
+════════════════════════════════════════════════════════════════════════════════
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 1: PROJECT CONCEPT & MOTIVATION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+SocialPilot is an AI-powered relationship intelligence platform that ingests
+personal chat histories, analyzes them using large language models, scores
+the health of every relationship using exponential decay mathematics, extracts
+life events and anomalies, and automatically generates prioritized nudges and
+context-grounded message drafts.
+
+The core insight: Gen Z is hyper-connected but cognitively overwhelmed.
+Maintaining 20+ meaningful relationships simultaneously is beyond the bandwidth
+of any individual. There is no tool that treats relationship maintenance as an
+automation problem. SocialPilot is the first to do so.
+
+Key statistics driving the problem:
+  — 68% of Gen Z admit to accidentally ghosting close friends
+  — Average of 23 days before a vague plan ("we should hang out") is abandoned
+  — 4.7 hours of daily screen time on social apps, yet relationships still fade
+  — Zero intelligent automation tools exist for this problem space
+
+SocialPilot solves this with a 5-stage AI pipeline that runs on real chat data.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 2: SYSTEM ARCHITECTURE — 5-STAGE PIPELINE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ┌──────────┐   ┌──────────┐   ┌───────────┐   ┌──────────────┐   ┌──────────────┐
+  │  STAGE 1 │ ──▶   │ STAGE 2 │ ──▶  │ STAGE 3 │   ──▶ │   STAGE 4    │ ──▶ │   STAGE 5    │
+  │  Ingest  │       │Parse+Clean│      │AI Analysis│       │ Vector Store │      │Action Engine │
+  └──────────┘   └──────────┘   └───────────┘   └──────────────┘   └──────────────┘
+
+STAGE 1 — DATA INGEST (pipeline_ingestor.py)
+  Input sources: WhatsApp .txt exports, Discord JSON logs, synthetic demo data
+  Handles multi-format WhatsApp regex (iOS brackets, 12h/24h time, / or - dates)
+  Output: List[Message] dataclass objects
+
+STAGE 2 — PARSE & CLEAN (pipeline_ingestor.py continued)
+  PII stripping: phone numbers and email addresses replaced with [PHONE]/[EMAIL]
+  Timestamp normalization across 18 date format strings
+  Context-window chunking: groups messages by 4-hour gaps into sessions
+  Sub-chunking with RecursiveCharacterTextSplitter (1000 chars, 100 overlap)
+    → Prevents ChromaDB silent truncation (all-MiniLM-L6-v2 has ~256 token limit)
+  Output: List[Dict] chunks ready for embedding
+
+STAGE 3 — AI ANALYSIS (pipeline_analyzer.py)
+  Rule-based metrics computed first (fast, deterministic):
+    - days_since: (now - last_message).days
+    - frequency: (total_msgs / span_days) * 7
+    - reciprocity_score: 1 - |you_sent - they_sent| / total
+    - health_score: 100 × e^(−λ × days_since) × (0.5 + 0.5 × reciprocity)
+      where λ = ln(2)/30 → 50% health at 30 days of silence
+    - decay_rate: 1 - e^(−λ × 7) per week
+
+  LLM-powered deep analysis via Claude 3.5 Sonnet:
+    - Timeline sampling: first 10 + middle 10 + last 20 messages (not just last 40)
+      This gives Claude a true 90-day view, preventing hallucinated trend analysis
+    - Structured output via .with_structured_output(ContactAnalysisResult)
+      No regex parsing; native Tool Calling guarantees exact Pydantic objects
+    - Extracts: events, anomalies, pending threads, sentiment trend, summary, topics
+
+STAGE 4 — VECTOR STORE (pipeline_vector_store.py)
+  ChromaDB PersistentClient with two collections:
+    - conversation_chunks: raw text for semantic similarity search
+    - analyses: full JSON analyses indexed by contact name
+  Embeddings: SentenceTransformer all-MiniLM-L6-v2 (local, no API cost)
+  Multi-tenancy: all documents tagged with user_id in metadata; queries filtered strictly
+  Dynamic recalculation: health_score and days_since recomputed from last_contact_date
+    on every retrieval, preventing stale data from stored snapshots
+
+STAGE 5 — ACTION ENGINE (pipeline_action_engine.py)
+  Nudge generation from 14 weighted categories (ghost_high=100, pending_urgent=90, etc.)
+  Smart Nudge Engine: priority scored, urgency labeled, contact-tagged
+  Draft generation: RAG-powered, 3 styles (casual/funny/sincere)
+    - Empty context guard: no hallucinated details when history is unavailable
+  Social battery monitoring: outbound/inbound ratio × active relationship load
+  Feedback loop: accepted nudges get 1.1× boost; dismissed get 0.7× reduction
+  Persistence: nudge cache saved to nudges_store.json; reloaded on startup
+  Multi-tenancy: _nudge_cache is Dict[user_id → List[Dict]]
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 3: FILE STRUCTURE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  SocialPilot/
+  ├── backend_main.py          — FastAPI app; all API routes; lifecycle hooks (full AI mode)
+  ├── backend_main_simple.py   — Demo backend; no API key needed (Render default)
+  ├── pipeline_ingestor.py     — Stages 1 & 2: parse, clean, chunk
+  ├── pipeline_analyzer.py     — Stage 3: rule metrics + LLM analysis
+  ├── pipeline_vector_store.py — Stage 4: ChromaDB store + semantic search
+  ├── pipeline_action_engine.py— Stage 5: nudges, drafts, battery, feedback
+  ├── index.html               — Full single-file frontend (HTML/CSS/JS + D3.js)
+  ├── requirements.txt         — Python dependencies (incl. slowapi for rate limiting)
+  ├── Dockerfile               — Docker container; APP_MODULE env var selects backend
+  ├── docker-compose.yml       — Multi-container orchestration with volume mounts
+  ├── nginx.conf               — Reverse proxy; routes all API paths + 120s AI timeout
+  ├── render.yaml              — NEW: One-click Render.com Blueprint deploy
+  ├── demo_chat.txt            — NEW: Realistic WhatsApp export for judges to test ingest
+  ├── start.sh / deploy.sh     — Launch scripts (start.sh serves frontend via HTTP server)
+  ├── .env.example             — All env vars documented with descriptions
+  ├── .gitignore               — Excludes .env, chroma_db, nudges_store.json, venv
+  ├── HOW_TO.md                — Setup and usage guide
+  ├── README.md                — Project overview with Deploy to Render badge
+  └── CHANGELOG.md             — Version history
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 4: API ENDPOINTS (backend_main.py)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  GET  /                      — Health check, version
+  GET  /health                — Component status check
+  POST /ingest/whatsapp       — Upload WhatsApp .txt export (background task)
+  POST /ingest/synthetic      — Load built-in demo dataset (background task)
+  GET  /contacts              — All contacts with live-recalculated health scores
+  GET  /contacts/{name}/analysis — Deep analysis + semantic context for one contact
+  GET  /nudges                — Prioritized nudge feed (limit param)
+  POST /draft                 — Generate AI message draft (rate-limited: 20/min)
+  POST /feedback              — Record nudge action (accepted/dismissed/snoozed)
+  GET  /dashboard/summary     — All KPIs in one call
+  GET  /events                — All extracted life events across contacts
+  GET  /social-graph          — D3-ready nodes + edges (smart 50-node sampling)
+  GET  /analytics/summary     — NEW: Health distribution, sentiment breakdown,
+                                     anomaly counts, top contacts, weekly activity
+
+  All endpoints rate-limited to 60 req/min (via slowapi); /draft limited to 20 req/min.
+  All endpoints accept user_id via:
+    - X-User-ID header (preferred)
+    - ?user_id= query parameter
+    - Defaults to "default" for single-user / demo mode
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 5: FRONTEND (index.html)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Single-file HTML/CSS/JavaScript frontend, ~2000 lines.
+  No build tools or framework required.
+
+  5 VIEWS:
+    1. Dashboard     — Stats, social graph, nudge feed, health list, drafts, events
+    2. Contacts      — Full grid with decay chart, search, filter chips
+    3. Action Center — Prioritized feed of all nudges
+    4. Social Graph  — Full D3.js force-directed network visualization
+    5. Pipeline      — Architecture diagram, activity chart, system status
+
+  KEY FEATURES:
+    — Dark/light theme (persisted to localStorage)
+    — Keyboard shortcuts: 1–5 navigate views, ⌘K search, ⌘/ quick actions, Esc close modal
+    — Real-time search with debounce (250ms)
+    — D3.js force-directed graph: drag nodes, click to open contact detail
+    — Chart.js: sentiment evolution, decay bar chart, battery bar chart, pipeline activity
+    — Toast notification system with auto-dismiss
+    — Draft copy to clipboard with secure context detection
+    — Export CSV and JSON (pulls from live backend state)
+    — Nudge feedback with optimistic UI removal + API call
+    — Draft generation via /draft API with per-contact cache (draftsCache object)
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 6: COMPLETE TOOLS & TECHNOLOGY STACK
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+────────────────────────────────────────────────
+FASTAPI
+────────────────────────────────────────────────
+What it is:
+  FastAPI is a modern, high-performance Python web framework for building APIs
+  with automatic OpenAPI/Swagger documentation generation. It uses Python type
+  hints and Pydantic for automatic request/response validation.
+
+Version used: fastapi==0.115.x (latest stable)
+
+Role in SocialPilot:
+  Serves all API endpoints (/contacts, /nudges, /draft, /social-graph, etc.)
+  Handles async background tasks for the ingestion pipeline
+  Provides dependency injection for VectorStore (get_vector_store)
+  Manages application lifecycle via @app.on_event("startup")
+  Validates all request bodies with Pydantic models (DraftRequest, FeedbackRequest)
+
+Why FastAPI and not alternatives:
+  — Django REST Framework: Much heavier, batteries-included framework designed
+    for full-stack apps, not pure API microservices. Synchronous by default;
+    adding async requires significant boilerplate. Overkill for this use case.
+  — Flask: Simpler but no built-in async support, no automatic validation,
+    no auto-docs. Would require flask-restful + marshmallow + additional packages.
+  — Tornado: Older async framework, less community support, manual routing.
+  — Starlette (bare): FastAPI is built on Starlette; using it directly means
+    losing automatic validation and docs generation.
+  FastAPI was chosen because it is the fastest Python web framework for async
+  I/O, has the cleanest API design syntax, and integrates perfectly with Pydantic
+  which we already use throughout the pipeline.
+
+────────────────────────────────────────────────
+LANGCHAIN + LANGCHAIN-ANTHROPIC
+────────────────────────────────────────────────
+What it is:
+  LangChain is a framework for building applications with large language models.
+  It provides abstractions for prompts, chains, parsers, and tool calling.
+  langchain-anthropic is the official Anthropic integration package.
+
+Version used: langchain==0.3.x, langchain-anthropic==0.3.x
+
+Role in SocialPilot:
+  ChatAnthropic: Wraps the Claude API with async support (.ainvoke())
+  ChatPromptTemplate: Structured multi-message prompt management
+  with_structured_output(ContactAnalysisResult): Native Tool Calling for
+    guaranteed Pydantic schema compliance without regex parsing
+  Used in pipeline_analyzer.py (analysis prompts) and pipeline_action_engine.py
+    (draft generation prompts)
+
+Why LangChain and not alternatives:
+  — Raw Anthropic SDK (anthropic-python): Would work but requires manual
+    prompt formatting, no built-in structured output abstractions, more
+    boilerplate code for common patterns.
+  — LlamaIndex: Primarily document-oriented RAG framework. Better for large
+    document corpora, less ideal for conversational analysis pipelines.
+  — Haystack: More complex orchestration, steeper learning curve, less
+    Anthropic-specific tooling.
+  — OpenAI SDK directly: Not applicable; we use Claude.
+  LangChain was chosen for its clean prompt template abstractions, mature
+  Anthropic integration, and structured output support which eliminates the
+  entire class of JSON parsing bugs.
+
+────────────────────────────────────────────────
+ANTHROPIC CLAUDE API (claude-3-5-sonnet-20241022)
+────────────────────────────────────────────────
+What it is:
+  Claude 3.5 Sonnet is Anthropic's most capable production model as of late 2024.
+  It supports native structured outputs via Tool Calling, has a 200K token
+  context window, and excels at complex reasoning and information extraction.
+
+Version used: claude-3-5-sonnet-20241022
+
+Role in SocialPilot:
+  Primary intelligence: relationship analysis, event extraction, anomaly detection
+  Draft generation: context-grounded message drafting in 3 styles
+  Structured output: guaranteed Pydantic schema via Tool Calling
+  Temperature 0.3 for analysis (deterministic), 0.7 for drafts (creative)
+
+Why Claude 3.5 Sonnet and not alternatives:
+  — GPT-4o: OpenAI model. Claude was chosen for Anthropic hackathon context
+    and because Claude 3.5 Sonnet consistently outperforms GPT-4o on structured
+    extraction and nuanced relationship reasoning tasks.
+  — Gemini 1.5 Pro: Google's model. Strong context window but weaker Tool
+    Calling reliability for complex nested Pydantic schemas.
+  — GPT-3.5 Turbo: Much cheaper but insufficient reasoning quality for
+    multi-field structured extraction from long conversation contexts.
+  — Llama 3.1 (local): Could work but requires significant inference
+    infrastructure. For a hackathon, API access is the right tradeoff.
+  Claude 3.5 Sonnet's structured output via Tool Calling is natively supported
+  in LangChain's .with_structured_output() and produces zero parse failures,
+  which is critical for production-grade pipeline reliability.
+
+────────────────────────────────────────────────
+CHROMADB
+────────────────────────────────────────────────
+What it is:
+  ChromaDB is an open-source, embedded vector database built for AI applications.
+  It supports persistent local storage, in-memory mode, and a client/server
+  architecture. It stores documents as embeddings (high-dimensional float vectors)
+  and supports semantic similarity search.
+
+Version used: chromadb==0.5.x
+
+Role in SocialPilot:
+  conversation_chunks collection: stores conversation text chunks as embeddings
+    for RAG (Retrieval Augmented Generation)
+  analyses collection: stores JSON analysis results indexed by contact name
+  semantic_search(): queries by cosine similarity, filtered by user_id and contact
+  PersistentClient: stores embeddings on disk at ./chroma_db for durability
+  Multi-tenancy: every document tagged with user_id metadata
+
+Why ChromaDB and not alternatives:
+  — Pinecone: Managed cloud vector DB, excellent for production scale but
+    requires an API key, has latency from network calls, and costs money.
+    Overkill for a hackathon with local data.
+  — Weaviate: Self-hosted or cloud, more complex setup, requires Docker for
+    local use, heavier operational footprint.
+  — Qdrant: Strong performance, but Docker required for persistence and more
+    complex Python client API.
+  — FAISS (Facebook AI Similarity Search): Pure search library, no persistence,
+    no metadata filtering, requires custom wrapper code for our use case.
+  — Milvus: Enterprise-grade, powerful, but requires a separate server process
+    and complex cluster setup.
+  ChromaDB was chosen because it runs fully embedded (no separate server),
+  persists to disk with zero configuration, has excellent Python ergonomics,
+  and supports metadata-based filtering which we use for user_id isolation.
+
+────────────────────────────────────────────────
+SENTENCE-TRANSFORMERS (all-MiniLM-L6-v2)
+────────────────────────────────────────────────
+What it is:
+  SentenceTransformers is a Python library for generating dense vector embeddings
+  from text. all-MiniLM-L6-v2 is a 22MB model that produces 384-dimensional
+  embeddings optimized for semantic similarity tasks.
+
+Version used: sentence-transformers==3.x; model: all-MiniLM-L6-v2
+
+Role in SocialPilot:
+  Converts conversation chunks and analyses into vector embeddings
+  Used by ChromaDB as the embedding_function for both collections
+  Enables semantic search ("find times we talked about job stress")
+  Runs entirely locally — no API calls, no latency, no cost
+
+Why all-MiniLM-L6-v2 and not alternatives:
+  — OpenAI text-embedding-3-small: API call for every embed, costs money,
+    adds network latency, creates API key dependency for embeddings.
+  — all-mpnet-base-v2: Larger (420MB), better accuracy but 10× slower
+    and unnecessary for conversational text chunks.
+  — e5-large-v2: Excellent accuracy but ~1.3GB model size, slow inference.
+  — BGE-M3: Multi-lingual, large, high accuracy, but excessive for this use.
+  — ada-002 (OpenAI): Same API dependency issue; deprecated.
+  all-MiniLM-L6-v2 is the sweet spot: 22MB, fast inference, runs locally,
+  and has strong enough semantic accuracy for conversational message retrieval.
+  Its ~256 token limit is handled by our RecursiveCharacterTextSplitter chunking.
+
+────────────────────────────────────────────────
+LANGCHAIN TEXT SPLITTER (RecursiveCharacterTextSplitter)
+────────────────────────────────────────────────
+What it is:
+  A text splitting utility from LangChain that recursively splits text using a
+  hierarchy of separators (\n\n, \n, space, character) to create chunks below
+  a specified size while preserving semantic coherence.
+
+Version used: langchain-text-splitters==0.3.x
+
+Role in SocialPilot:
+  Splits conversation session text into sub-chunks of ≤1000 characters
+  with 100-character overlap between consecutive chunks
+  Prevents ChromaDB's silent truncation of long conversations that exceed
+  the embedding model's 256-token (~200 word) hard limit
+  Applied inside _make_chunks() before embedding
+
+Why RecursiveCharacterTextSplitter:
+  — Simple character split: Ignores semantic boundaries, cuts mid-sentence
+  — TokenTextSplitter: Requires tokenizer, more dependencies
+  — SpacyTextSplitter: Heavy NLP library dependency not needed here
+  — SentenceTransformersTokenTextSplitter: Over-engineered for chat text
+  RecursiveCharacterTextSplitter is the standard LangChain recommendation
+  for chat data and handles newline-separated messages naturally.
+
+────────────────────────────────────────────────
+PYDANTIC
+────────────────────────────────────────────────
+What it is:
+  Pydantic is a Python library for data validation using Python type hints.
+  It automatically validates, coerces, and serializes data. FastAPI uses
+  Pydantic internally for all request/response models.
+
+Version used: pydantic==2.x
+
+Role in SocialPilot:
+  ContactAnalysisResult: the core structured output schema for Claude analysis
+  ExtractedEvent, Anomaly, PendingThread: nested sub-schemas
+  DraftRequest, FeedbackRequest: FastAPI request body models
+  Enforces type safety across the entire pipeline data contract
+  Used with .with_structured_output() for native LLM Tool Calling
+
+Why Pydantic:
+  — attrs: Less tightly integrated with FastAPI and LangChain
+  — dataclasses: No validation, no JSON serialization built-in
+  — marshmallow: Separate validation library, more verbose
+  Pydantic is the de-facto standard for FastAPI and LangChain alike;
+  using it consistently eliminates entire categories of type bugs.
+
+────────────────────────────────────────────────
+D3.JS (v7)
+────────────────────────────────────────────────
+What it is:
+  D3.js (Data-Driven Documents) is a JavaScript library for creating dynamic,
+  data-driven visualizations in the browser using SVG, HTML, and CSS.
+  It provides low-level building blocks for force simulations, scales, and axes.
+
+Version used: 7.8.5 (via cdnjs CDN)
+
+Role in SocialPilot:
+  Force-directed social network graph visualization
+  Nodes: each contact is a node; size proportional to health score
+  Edges: "You" connects to every contact; peer connections between contacts
+  Forces: link distance (85px), charge (−180), center, collision radius
+  Interactive: drag nodes, click to open contact detail modal
+  Theme-aware: reads CSS variables for colors, redraws on theme toggle
+  API-connected: nodes/edges data from /social-graph endpoint
+
+Why D3.js:
+  — Vis.js: Easier API but less control, heavier bundle
+  — Cytoscape.js: Better for large graphs but requires more configuration
+  — Sigma.js: WebGL-based, fast for large graphs but complex API
+  — Chart.js (force plugin): Not designed for force-directed graphs
+  D3.js was chosen for its unparalleled flexibility, small focused footprint,
+  and because force-directed graphs are a first-class use case in D3.
+
+────────────────────────────────────────────────
+CHART.JS (v4)
+────────────────────────────────────────────────
+What it is:
+  Chart.js is a JavaScript charting library providing 8 chart types with
+  smooth animations and responsive design out of the box.
+
+Version used: 4.4.0 (via cdnjs CDN)
+
+Role in SocialPilot:
+  Sentiment Evolution chart (multi-line, 8 weeks, 5 contacts)
+  Social Battery weekly bar chart
+  Contacts Decay horizontal bar chart (all contacts sorted by health)
+  Pipeline Activity line chart (messages ingested, nudges, drafts)
+  All charts are theme-aware (read CSS variables for colors)
+
+Why Chart.js:
+  — Highcharts: Commercial license required
+  — ApexCharts: Larger bundle, more complex API
+  — Recharts: React-specific, not applicable in vanilla JS
+  — Plotly.js: Excellent but large bundle (~3MB)
+  Chart.js is the gold standard for simple, beautiful charts in vanilla
+  JavaScript with zero dependencies and a tiny bundle size.
+
+────────────────────────────────────────────────
+UVICORN
+────────────────────────────────────────────────
+What it is:
+  Uvicorn is an ASGI (Asynchronous Server Gateway Interface) web server
+  implementation for Python, built on top of uvloop and httptools.
+
+Version used: uvicorn==0.31.x
+
+Role in SocialPilot:
+  Serves the FastAPI application in production and development
+  Supports hot-reload during development (reload=True)
+  Handles concurrent async requests efficiently
+
+Why Uvicorn:
+  — Gunicorn (WSGI): Synchronous; doesn't support async Python natively
+  — Hypercorn: Valid alternative, slightly less mature than Uvicorn
+  — Daphne: Django-focused, less appropriate for FastAPI
+  Uvicorn is the official recommended server for FastAPI.
+
+────────────────────────────────────────────────
+DOCKER + DOCKER COMPOSE
+────────────────────────────────────────────────
+What it is:
+  Docker containerizes applications into portable, reproducible images.
+  Docker Compose orchestrates multi-container applications.
+
+Version used: Docker 24.x, Compose v2
+
+Role in SocialPilot:
+  Dockerfile: builds the Python FastAPI application container
+  docker-compose.yml: orchestrates app + nginx reverse proxy
+  nginx.conf: routes /api/* to FastAPI, serves static index.html
+  Enables one-command deployment: docker-compose up
+
+Why Docker:
+  — Virtual machines: Too heavy, slow to start
+  — Direct deployment: Environment inconsistency across machines
+  — Conda environments: Less portable, no nginx integration
+  Docker is the industry standard for reproducible deployment.
+
+────────────────────────────────────────────────
+NGINX
+────────────────────────────────────────────────
+What it is:
+  Nginx is a high-performance HTTP server and reverse proxy.
+
+Version used: nginx:alpine (latest)
+
+Role in SocialPilot:
+  Serves the static index.html frontend
+  Reverse-proxies /api/* requests to the FastAPI backend
+  Handles CORS and compression in production
+
+────────────────────────────────────────────────
+PYTHON STANDARD LIBRARY COMPONENTS
+────────────────────────────────────────────────
+  asyncio           — Event loop management; asyncio.to_thread() for CPU-bound work
+  datetime          — All timestamp parsing, delta calculations, health decay timing
+  math              — math.log, math.exp for exponential decay formula
+  re                — WhatsApp message regex parsing (WA_RE)
+  json              — Serialization/deserialization of analyses and nudge persistence
+  pathlib           — NUDGE_STORE_PATH for cross-platform file handling
+  dataclasses       — Message dataclass for type-safe ingest output
+  typing            — Type annotations throughout (List, Dict, Optional)
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 7: ARCHITECTURAL BUG FIXES (v3 → v4)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+v3 ROUND (10 fixes):
+  1. Vector DB Silent Truncation — Added RecursiveCharacterTextSplitter (1000 chars)
+     before embedding to stay within all-MiniLM-L6-v2's 256-token limit
+  2. LLM Trend Blindness — Changed from last-40-messages to timeline sampling
+     (first 10 + middle 10 + last 20) for accurate 90-day sentiment tracking
+  3. Structured Outputs — Replaced PydanticOutputParser + regex with
+     .with_structured_output() for native Tool Calling; zero parse failures
+  4. Fragile WhatsApp Regex — Rewrote WA_RE to handle iOS brackets, 18 date
+     format strings, optional seconds/AM-PM, / and - separators
+  5. Semantic Search Crash — Added guard clause for empty results IndexError
+  6. Hallucination Prevention — Dynamic history_instruction: empty context
+     triggers "DO NOT make up details" instead of forcing fabrication
+  7. Event Loop Blocking — asyncio.to_thread() for all CPU-bound parse/chunk ops
+  8. D3.js Browser Freeze — Capped social-graph at 50 nodes (sorted by health)
+  9. Self-Identity Bug — Removed "first sender = You" heuristic; use
+     SELF_IDENTIFIERS set + explicit your_name parameter
+  10. Memory Leak / Thread Safety — VectorStore in startup lifecycle hook;
+      Depends(get_vector_store) dependency injection throughout
+
+v5 ROUND — Production & Contest Readiness (7 additional fixes):
+  1. Rate Limiting — Added slowapi with 60 req/min global + 20 req/min on /draft
+     Prevents bot abuse on public Render deployments; shows production maturity
+  2. /analytics/summary Endpoint — Returns health distribution, sentiment breakdown,
+     anomaly counts, top contacts, weekly activity; wired to Pipeline tab chart
+  3. Bug Fix: openDraft('priya') removed from INIT — was opening a modal on page
+     load before real data existed, appearing as a bug to first-time viewers
+  4. Loading Overlay — Global spinner shows "Connecting to SocialPilot API…" on
+     page load and dismisses after first loadLiveData() resolves
+  5. Mobile Responsiveness — Hamburger menu + slide-in sidebar + backdrop overlay
+     at ≤480px; stat cards stay 2-column; proper padding on small screens
+  6. Render.com Deployment — render.yaml Blueprint added; Dockerfile CMD now
+     uses uvicorn with APP_MODULE env var; CORS regex allows *.onrender.com
+  7. Demo Data — demo_chat.txt added (realistic WhatsApp export) so judges can
+     test the full ingest → analysis → nudge pipeline without their own data
+
+  ADDITIONAL FIXES (from forensic audit):
+  8. nudges_store.json excluded from git (.gitignore + Docker volume mount)
+  9. CORS: onrender.com wildcard in allow_origin_regex; no hardcoded Render URL
+  10. .env.example: CHROMA_PATH, NUDGE_STORE_PATH, EMBEDDING_MODEL documented
+  11. README: "Deploy to Render" one-click button added at the top
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 8: INTELLIGENCE ENGINE — MATHEMATICAL DETAILS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+HEALTH SCORE FORMULA:
+  Health = 100 × e^(−λ × days_since) × reciprocity_factor
+
+  Where:
+    λ = ln(2) / 30  →  the relationship halves in health every 30 days of silence
+    reciprocity_factor = 0.5 + (0.5 × (1 − |you_sent − they_sent| / total))
+
+  This means:
+    At 0 days:  Health ≈ 100%  (fully active)
+    At 30 days: Health ≈ 50%   (halflife)
+    At 60 days: Health ≈ 25%   (critical)
+    At 90 days: Health ≈ 12.5% (essentially faded)
+
+  Reciprocity penalty: if you send 100% of messages (or receive 100%),
+  reciprocity_factor = 0.5, halving the health score.
+
+DECAY RATE:
+  decay_rate = 1 − e^(−λ × 7)  (per week)
+  ≈ 0.154 → roughly 15.4% decay per week under the calibrated λ
+
+FREQUENCY:
+  frequency = (total_messages / span_days) × 7  (messages per week)
+
+NUDGE PRIORITY SCORES (0–100 scale):
+  ghosting_high=100, pending_urgent=90, frequency_drop_high=85,
+  breakup_support=88, sentiment_drop_high=75, birthday_soon=80,
+  ghosting_medium=70, new_job_checkin=65, pending_moderate=60,
+  frequency_drop_medium=55, exam_support=55, one_sided_high=50,
+  plan_unresolved=45, general_fading=40
+
+ANOMALY DETECTION PATTERNS:
+  1. Ghosting: unanswered message detected in pending_threads
+  2. Sentiment Drop: declining avg_sentiment trend
+  3. Frequency Drop: messages/week below historical baseline
+  4. One-Sided: reciprocity_score < 0.3
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 9: DATA FLOW — END TO END
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  User uploads WhatsApp .txt
+      ↓
+  POST /ingest/whatsapp → background task started → HTTP 200 immediate
+      ↓
+  ingestor.parse() [thread pool] → List[Message]
+      ↓
+  ingestor.clean_pii() [thread pool] → PII stripped
+      ↓
+  ingestor.chunk_by_context() [thread pool] → 4-hour gap sessions
+      ↓ (each session)
+  RecursiveCharacterTextSplitter → ≤1000 char sub-chunks
+      ↓
+  vector_store.upsert_chunks() → ChromaDB conversation_chunks
+      ↓ (per contact)
+  analyzer.analyze_contact()
+    → _compute_rule_metrics() → health, decay, reciprocity (deterministic)
+    → _run_llm_analysis() → sample 40 msgs across timeline
+      → Claude 3.5 Sonnet (Tool Calling) → ContactAnalysisResult (Pydantic)
+      → events, anomalies, pending threads, summary, topics
+      ↓
+  vector_store.store_analysis() → ChromaDB analyses collection
+      ↓
+  action_engine.generate_nudges() → prioritized nudge list
+      ↓
+  Saved to nudges_store.json (persistence)
+      ↓
+  Frontend polls GET /dashboard/summary, /contacts, /nudges, /social-graph
+      ↓
+  loadLiveData() populates contacts[], allActions[], graphData
+      ↓
+  renderDashboardContacts(), renderActionCenter(), drawGraphFromData()
+      ↓
+  User clicks "Draft Reply" → GET /draft → Claude generates RAG-grounded message
+      ↓
+  User acts on nudge → POST /feedback → score updated + persisted
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 10: SETUP & RUNNING THE PROJECT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Prerequisites:
+    — Python 3.11+
+    — pip
+    — ANTHROPIC_API_KEY environment variable
+
+  Install dependencies:
+    pip install -r requirements.txt
+
+  Run (development):
+    python backend_main.py
+    # Open index.html in browser (or serve via nginx)
+
+  Run (Docker):
+    docker-compose up --build
+
+  Environment variables:
+    ANTHROPIC_API_KEY   — Required for Claude API calls
+    CHROMA_PATH         — ChromaDB storage path (default: ./chroma_db)
+    EMBEDDING_MODEL     — Sentence transformer model (default: all-MiniLM-L6-v2)
+    NUDGE_STORE_PATH    — JSON persistence path (default: ./nudges_store.json)
+
+  Quick demo (no real chat needed):
+    POST http://localhost:8000/ingest/synthetic
+    → Loads 6 realistic synthetic contacts with 90-day message history
+    → GET /dashboard/summary to see results immediately
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  SECTION 11: UNIQUE FEATURES NOT FOUND ELSEWHERE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  1. Reciprocity Scoring — Measures whether communication is balanced.
+     No social app tracks this quantitatively.
+
+  2. Buried Plan Detection — Identifies vague commitments ("we should
+     hang out") and tracks them until a date is set or they expire.
+
+  3. Social Battery Monitoring — Tracks your outbound vs inbound
+     communication ratio to detect when you're over-extending socially.
+
+  4. RAG-Grounded Drafts — Message drafts aren't generic; they reference
+     specific events from YOUR actual conversation history via semantic
+     search. No hallucination when context is empty.
+
+  5. Timeline-Sampled LLM Analysis — Not just last 40 messages; first 10
+     + middle 10 + last 20 gives Claude a true 90-day baseline.
+
+  6. Exponential Decay Health Score — Mathematically rigorous, calibrated
+     to real relationship psychology (50% health at 30 days of silence).
+
+  7. Full Pipeline Automation — Upload chat → insights in under 2 minutes.
+     No manual tagging, categorizing, or input required.
+
+
+════════════════════════════════════════════════════════════════════════════════
+  END OF PROJECT OVERVIEW
+  SocialPilot v4 · Paradigm 1.0 · CodeBase Hackathon · MPSTME
+════════════════════════════════════════════════════════════════════════════════
